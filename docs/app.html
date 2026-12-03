@@ -246,6 +246,9 @@
   var auth = null;        // { dept, code }
   var me   = null;        // { name, role, approver }
   var cats = [];
+  // โหมดคัดลอก กรอกกิจกรรมชุดเดิมหลายวันติดกันโดยไม่ต้องพิมพ์ใหม่
+  // บันทึกแล้วฟอร์มจะคงค่าไว้ ล้างเฉพาะวันที่ ให้กรอกวันถัดไปต่อได้เลย
+  var copyMode = false;
 
   var $ = function (id) { return document.getElementById(id); };
 
@@ -349,6 +352,7 @@
   });
 
   function clearForm() {
+    copyMode = false;
     $('evId').value = '';
     ['fTitle', 'fStart', 'fEnd', 'fLoc', 'fDetail'].forEach(function (id) { $(id).value = ''; });
     $('fAllDay').checked = true;
@@ -361,6 +365,14 @@
   }
 
   $('cancelBtn').onclick = function () { clearForm(); flash('', null); };
+
+  /** ล้างเฉพาะวันที่ แล้ววางเคอร์เซอร์รอ ใช้ตอนกรอกกิจกรรมชุดเดิมวันถัดไป */
+  function clearDatesOnly() {
+    $('evId').value = '';
+    $('fStart').value = '';
+    $('fEnd').value = '';
+    $('fStart').focus();
+  }
 
   $('saveBtn').onclick = function () {
     var ev = {
@@ -382,10 +394,15 @@
     api('save', ev)
       .then(function (r) {
         busy($('saveBtn'), false, '', label);
-        var author = $('fAuthor').value;
-        clearForm();
-        $('fAuthor').value = author;      // ครูคนเดิมมักกรอกหลายรายการติดกัน
-        flash(r.msg, 'ok');
+        if (copyMode) {
+          clearDatesOnly();             // คงชื่อ สถานที่ ประเภทไว้ กรอกวันถัดไปต่อได้ทันที
+          flash(r.msg + ' ฟอร์มยังคงค่าเดิมไว้ เลือกวันถัดไปได้เลย', 'ok');
+        } else {
+          var author = $('fAuthor').value;
+          clearForm();
+          $('fAuthor').value = author;   // ครูคนเดิมมักกรอกหลายรายการติดกัน
+          flash(r.msg, 'ok');
+        }
         refresh();
       })
       .catch(function (e) {
@@ -494,6 +511,11 @@
       ed.textContent = 'แก้ไข';
       ed.onclick = function () { loadToForm(it); };
 
+      var cp = document.createElement('button');
+      cp.textContent = 'คัดลอก';
+      cp.title = 'กรอกกิจกรรมเดิมในวันอื่น';
+      cp.onclick = function () { loadToForm(it, true); };
+
       var rm = document.createElement('button');
       rm.className = 'danger'; rm.textContent = 'ลบ';
       rm.onclick = function () {
@@ -504,7 +526,7 @@
           .catch(function (e) { rm.disabled = false; flash(e.message, 'err'); });
       };
 
-      act.appendChild(ed); act.appendChild(rm);
+      act.appendChild(ed); act.appendChild(cp); act.appendChild(rm);
       d.appendChild(act);
       box.appendChild(d);
     });
@@ -517,8 +539,10 @@
       .catch(function (e) { btn.disabled = false; flash(e.message, 'err'); });
   }
 
-  function loadToForm(it) {
-    $('evId').value    = it.id;
+  function loadToForm(it, asCopy) {
+    copyMode = !!asCopy;
+    // คัดลอกคือสร้างรายการใหม่ จึงไม่ผูกกับ id เดิม
+    $('evId').value    = asCopy ? '' : it.id;
     $('fTitle').value  = it.title;
     $('fStart').value  = it.startDate;
     $('fEnd').value    = it.endDate;
@@ -530,10 +554,20 @@
     $('fDetail').value = it.detail;
     $('fAuthor').value = it.author;
     syncTime();
-    $('formTitle').textContent = 'แก้ไขกิจกรรม';
-    $('saveBtn').textContent = 'บันทึกการแก้ไข';
+
+    if (asCopy) {
+      // ล้างวันที่ทิ้ง กันบันทึกซ้ำวันเดิมโดยไม่ตั้งใจ
+      $('fStart').value = '';
+      $('fEnd').value = '';
+      $('formTitle').textContent = 'คัดลอกจากรายการเดิม เลือกวันที่ใหม่';
+      $('saveBtn').textContent = me && me.approver ? 'เพิ่มลงปฏิทิน' : 'ส่งให้ฝ่ายวิชาการอนุมัติ';
+    } else {
+      $('formTitle').textContent = 'แก้ไขกิจกรรม';
+      $('saveBtn').textContent = 'บันทึกการแก้ไข';
+    }
     show($('cancelBtn'), true);
     window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (asCopy) $('fStart').focus();
   }
 })();
 </script>
