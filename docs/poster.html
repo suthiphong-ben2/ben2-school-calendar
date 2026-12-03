@@ -245,6 +245,8 @@
 
   var all = [];
   var banner = '';                       // รูปแบนเนอร์เก็บเป็น dataURL
+  var bannerRatio = 0;                   // กว้างหารสูง ใช้กำหนดความสูงล่วงหน้าตอนจัดหน้า
+  var SHEET_W = 794;                     // ความกว้างกระดาษ A4 ต้องตรงกับ --sheet-w ใน CSS
   var $ = function (id) { return document.getElementById(id); };
 
   // ---------- จำค่าที่ตั้งไว้ กันต้องตั้งใหม่ทุกครั้ง ----------
@@ -258,6 +260,17 @@
 
   // ---------- วันที่ ----------
   function pad(n) { return ('0' + n).slice(-2); }
+
+  /**
+   * ยุบช่องว่างซ้อนให้เหลือช่องเดียวและตัดหัวท้าย
+   * ใช้ทั้งตอนจับคู่ว่าเป็นกิจกรรมเดียวกันและตอนแสดงผล
+   * เพราะชื่อที่ต่างกันแค่ช่องว่างมองด้วยตาไม่เห็น แต่ทำให้ไม่ถูกรวมเป็นแถวเดียว
+   */
+  function tidy(s) {
+    return String(s == null ? '' : s)
+      .replace(/[\u200b-\u200d\ufeff]/g, '')   // อักขระความกว้างศูนย์ ติดมาจากการคัดลอก มองไม่เห็นแต่ทำให้ชื่อไม่ตรงกัน
+      .replace(/\s+/g, ' ').trim();
+  }
 
   function shiftDay(s, n) {
     var p = s.split('-');
@@ -328,10 +341,11 @@
       var inm = daysOf(e).filter(function (d) { return d >= from && d <= to; });
       if (!inm.length) return;
       var p = e.extendedProps || {};
-      var key = e.title + '||' + (p.location || '');
+      var title = tidy(e.title), loc = tidy(p.location);
+      var key = title.toLowerCase() + '||' + loc.toLowerCase();
       if (!g[key]) {
-        g[key] = { title: e.title, color: e.color, cat: p.category || '',
-                   loc: p.location || '', detail: p.detail || '', days: [] };
+        g[key] = { title: title, color: e.color, cat: tidy(p.category),
+                   loc: loc, detail: tidy(p.detail), days: [] };
       }
       g[key].days = g[key].days.concat(inm);
     });
@@ -398,6 +412,9 @@
     wrap.className = 's-banner';
     if (banner) {
       var img = document.createElement('img');
+      // ตั้งความสูงไว้ก่อนตั้งแต่ยังไม่โหลดรูป ไม่งั้นตอนวัดว่าหน้าเต็มหรือยังจะได้ความสูงเป็นศูนย์
+      // แล้วแถวท้ายหน้าจะถูกตัดหายไปเงียบๆ
+      if (bannerRatio > 0) img.style.height = Math.round(SHEET_W / bannerRatio) + 'px';
       img.src = banner;
       img.alt = 'แบนเนอร์หัวกระดาษ';
       wrap.appendChild(img);
@@ -558,9 +575,11 @@
 
     var fr = new FileReader();
     fr.onload = function () {
-      fitBanner(fr.result, function (dataUrl) {
+      fitBanner(fr.result, function (dataUrl, ratio) {
         banner = dataUrl;
+        bannerRatio = ratio || 0;
         save('banner', banner);
+        save('bannerRatio', String(bannerRatio));
         $('selHead').value = 'banner';
         save('head', 'banner');
         render();
@@ -576,7 +595,8 @@
     var MAXW = 1588;                   // สองเท่าของความกว้างกระดาษ ให้รูปยังคม
     var img = new Image();
     img.onload = function () {
-      if (img.width <= MAXW && dataUrl.length < 1200000) { done(dataUrl); return; }
+      var ratio = img.width / img.height;
+      if (img.width <= MAXW && dataUrl.length < 1200000) { done(dataUrl, ratio); return; }
       var sc = Math.min(1, MAXW / img.width);
       var c = document.createElement('canvas');
       c.width = Math.round(img.width * sc);
@@ -585,15 +605,17 @@
       ctx.fillStyle = '#ffffff';
       ctx.fillRect(0, 0, c.width, c.height);
       ctx.drawImage(img, 0, 0, c.width, c.height);
-      done(c.toDataURL('image/jpeg', 0.92));
+      done(c.toDataURL('image/jpeg', 0.92), ratio);
     };
-    img.onerror = function () { done(dataUrl); };
+    img.onerror = function () { done(dataUrl, 0); };
     img.src = dataUrl;
   }
 
   $('btnClear').onclick = function () {
     banner = '';
+    bannerRatio = 0;
     save('banner', '');
+    save('bannerRatio', '');
     $('selHead').value = 'std';
     save('head', 'std');
     render();
@@ -626,7 +648,19 @@
 
   $('inpTitle').value = load('title', 'ปฏิทินโรงเรียนเบญจมราชรังสฤษฎิ์ ๒');
   banner = load('banner', '');
+  bannerRatio = Number(load('bannerRatio', '0')) || 0;
   $('selHead').value = banner ? load('head', 'banner') : 'std';
+
+  // รูปที่บันทึกไว้ก่อนเวอร์ชันนี้ยังไม่มีอัตราส่วน วัดเองแล้วจัดหน้าใหม่หนึ่งรอบ
+  if (banner && !bannerRatio) {
+    var probe = new Image();
+    probe.onload = function () {
+      bannerRatio = probe.width / probe.height;
+      save('bannerRatio', String(bannerRatio));
+      render();
+    };
+    probe.src = banner;
+  }
 
   function syncTerm() {
     $('inpTerm').value = guessTerm(Number($('selYear').value) - 543, Number($('selMonth').value));
